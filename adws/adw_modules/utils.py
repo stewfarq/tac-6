@@ -48,7 +48,17 @@ def setup_logger(adw_id: str, trigger_type: str = "adw_plan_build") -> logging.L
     file_handler.setLevel(logging.DEBUG)
     
     # Console handler - INFO and above
-    console_handler = logging.StreamHandler(sys.stdout)
+    class SafeStreamHandler(logging.StreamHandler):
+        def emit(self, record):
+            try:
+                msg = self.format(record)
+                enc = getattr(self.stream, 'encoding', None) or 'ascii'
+                self.stream.write(msg.encode(enc, errors='replace').decode(enc) + self.terminator)
+                self.flush()
+            except Exception:
+                self.handleError(record)
+
+    console_handler = SafeStreamHandler(sys.stdout)
     console_handler.setLevel(logging.INFO)
     
     # Format with timestamp for file
@@ -196,11 +206,23 @@ def get_safe_subprocess_env() -> Dict[str, str]:
         "TERM": os.getenv("TERM"),
         "LANG": os.getenv("LANG"),
         "LC_ALL": os.getenv("LC_ALL"),
-        
+
+        # Windows-specific variables required by Claude Code CLI and gh
+        "USERPROFILE": os.getenv("USERPROFILE"),
+        "APPDATA": os.getenv("APPDATA"),
+        "LOCALAPPDATA": os.getenv("LOCALAPPDATA"),
+        "TEMP": os.getenv("TEMP"),
+        "TMP": os.getenv("TMP"),
+        "SYSTEMROOT": os.getenv("SYSTEMROOT"),
+        "COMSPEC": os.getenv("COMSPEC"),
+        "USERNAME": os.getenv("USERNAME"),
+        "COMPUTERNAME": os.getenv("COMPUTERNAME"),
+
         # Python-specific variables that subprocesses might need
         "PYTHONPATH": os.getenv("PYTHONPATH"),
-        "PYTHONUNBUFFERED": "1",  # Useful for subprocess output
-        
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONUTF8": "1",
+
         # Working directory tracking
         "PWD": os.getcwd(),
     }

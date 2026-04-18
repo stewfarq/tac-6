@@ -1,9 +1,11 @@
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from datetime import datetime
 import os
 import sqlite3
 import traceback
+import pandas as pd
 from dotenv import load_dotenv
 import logging
 import sys
@@ -266,6 +268,87 @@ async def health_check() -> HealthCheckResponse:
             tables_count=0,
             uptime_seconds=0
         )
+
+def _rows_to_csv(columns: list, rows: list) -> str:
+    """Convert a list of dict rows into a CSV string with a header row."""
+    df = pd.DataFrame(rows, columns=columns)
+    return df.to_csv(index=False)
+
+
+@app.get("/api/table/{table_name}/export")
+async def export_table(table_name: str):
+    """Export a full table as CSV"""
+    try:
+        try:
+            validate_identifier(table_name, "table")
+        except SQLSecurityError as e:
+            raise HTTPException(400, str(e))
+
+        conn = sqlite3.connect("db/database.db")
+        try:
+            if not check_table_exists(conn, table_name):
+                raise HTTPException(404, f"Table '{table_name}' not found")
+
+            cursor = execute_query_safely(
+                conn,
+                "SELECT * FROM {table}",
+                identifier_params={'table': table_name}
+            )
+            columns = [desc[0] for desc in cursor.description] if cursor.description else []
+            rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
+        finally:
+            conn.close()
+
+        csv_body = _rows_to_csv(columns, rows)
+        logger.info(f"[SUCCESS] Table export: {table_name}, rows={len(rows)}")
+        return Response(
+            content=csv_body,
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="{table_name}.csv"'
+            }
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"[ERROR] Table export failed: {str(e)}")
+        logger.error(f"[ERROR] Full traceback:\n{traceback.format_exc()}")
+        raise HTTPException(500, f"Error exporting table: {str(e)}")
+
+
+@app.post("/api/query/export")
+async def export_query_results(request: QueryRequest):
+    """Execute natural language query and return results as CSV"""
+    try:
+        schema_info = get_database_schema()
+        sql = generate_sql(request, schema_info)
+        result = execute_sql_safely(sql)
+
+        if result['error']:
+            raise HTTPException(400, result['error'])
+
+        columns = result['columns']
+        rows = result['results']
+        csv_body = _rows_to_csv(columns, rows)
+
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"query_results_{timestamp}.csv"
+
+        logger.info(f"[SUCCESS] Query export: SQL={sql}, rows={len(rows)}")
+        return Response(
+            content=csv_body,
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"'
+            }
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"[ERROR] Query export failed: {str(e)}")
+        logger.error(f"[ERROR] Full traceback:\n{traceback.format_exc()}")
+        raise HTTPException(400, f"Error exporting query results: {str(e)}")
+
 
 @app.delete("/api/table/{table_name}")
 async def delete_table(table_name: str):

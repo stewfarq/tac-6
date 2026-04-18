@@ -325,6 +325,42 @@ class TestEndToEndSQLInjection:
             assert result['error'] is not None
 
 
+class TestExportEndpointInjection:
+    """Verify that the /api/table/{name}/export endpoint rejects injection attempts."""
+
+    def test_export_table_rejects_injection(self, test_db):
+        """Crafted table name with injection payloads must return 400 and leave the DB intact."""
+        from fastapi.testclient import TestClient
+        from unittest.mock import patch
+        from server import app
+
+        real_connect = sqlite3.connect
+
+        def fake_connect(_path, *args, **kwargs):
+            return real_connect(test_db, *args, **kwargs)
+
+        client = TestClient(app)
+
+        malicious_names = [
+            "users%3B%20DROP%20TABLE%20users",  # users; DROP TABLE users
+            "users%27%20OR%20%271%27%3D%271",   # users' OR '1'='1
+            "users-name",                        # hyphen (not allowed by identifier regex)
+        ]
+
+        with patch("server.sqlite3.connect", side_effect=fake_connect):
+            for encoded_name in malicious_names:
+                response = client.get(f"/api/table/{encoded_name}/export")
+                assert response.status_code == 400, (
+                    f"Expected 400 for malicious name {encoded_name}, got {response.status_code}"
+                )
+
+        # Database must still contain the original seed rows
+        conn = real_connect(test_db)
+        count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        conn.close()
+        assert count == 2
+
+
 def test_integration_upload_malicious_filename(test_db):
     """Test that malicious filenames are handled safely during upload"""
     from core.file_processor import convert_csv_to_sqlite
