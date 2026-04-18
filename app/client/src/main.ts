@@ -2,6 +2,7 @@ import './style.css'
 import { api } from './api/client'
 
 // Global state
+let lastQueryRequest: QueryRequest | null = null;
 
 // Initialize app
 document.addEventListener('DOMContentLoaded', () => {
@@ -9,8 +10,21 @@ document.addEventListener('DOMContentLoaded', () => {
   initializeFileUpload();
   initializeModal();
   initializeRandomQueryButton();
+  initializeResultsExportButton();
   loadDatabaseSchema();
 });
+
+// Trigger a browser download of a Blob with a given filename
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
 
 // Query Input Functionality
 function initializeQueryInput() {
@@ -39,11 +53,13 @@ function initializeQueryInput() {
     queryButton.innerHTML = '<span class="loading"></span>';
     
     try {
-      const response = await api.processQuery({
+      const request: QueryRequest = {
         query,
         llm_provider: 'openai'  // Default to OpenAI
-      });
-      
+      };
+      lastQueryRequest = request;
+      const response = await api.processQuery(request);
+
       displayResults(response, query);
       
       // Clear the input field on success
@@ -285,14 +301,26 @@ function displayTables(tables: TableSchema[]) {
     tableLeft.appendChild(tableName);
     tableLeft.appendChild(tableInfo);
     
+    const tableActions = document.createElement('div');
+    tableActions.className = 'table-actions';
+
+    const exportButton = document.createElement('button');
+    exportButton.className = 'export-button';
+    exportButton.textContent = '⬇';
+    exportButton.title = 'Download CSV';
+    exportButton.onclick = () => exportTable(table.name);
+
     const removeButton = document.createElement('button');
     removeButton.className = 'remove-table-button';
     removeButton.innerHTML = '&times;';
     removeButton.title = 'Remove table';
     removeButton.onclick = () => removeTable(table.name);
-    
+
+    tableActions.appendChild(exportButton);
+    tableActions.appendChild(removeButton);
+
     tableHeader.appendChild(tableLeft);
-    tableHeader.appendChild(removeButton);
+    tableHeader.appendChild(tableActions);
     
     // Columns section
     const tableColumns = document.createElement('div');
@@ -394,6 +422,37 @@ function initializeModal() {
       const sampleType = (e.currentTarget as HTMLElement).dataset.sample;
       await loadSampleData(sampleType!);
     });
+  });
+}
+
+// Export a single table as CSV
+async function exportTable(tableName: string) {
+  try {
+    const blob = await api.exportTable(tableName);
+    triggerBlobDownload(blob, `${tableName}.csv`);
+  } catch (error) {
+    displayError(error instanceof Error ? error.message : 'Failed to export table');
+  }
+}
+
+// Export current query results as CSV
+async function exportQueryResults() {
+  if (!lastQueryRequest) return;
+  try {
+    const blob = await api.exportQueryResults(lastQueryRequest);
+    const timestamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '_');
+    triggerBlobDownload(blob, `query_results_${timestamp}.csv`);
+  } catch (error) {
+    displayError(error instanceof Error ? error.message : 'Failed to export query results');
+  }
+}
+
+// Wire up the Query Results download button
+function initializeResultsExportButton() {
+  const exportButton = document.getElementById('export-results-button') as HTMLButtonElement | null;
+  if (!exportButton) return;
+  exportButton.addEventListener('click', () => {
+    exportQueryResults();
   });
 }
 

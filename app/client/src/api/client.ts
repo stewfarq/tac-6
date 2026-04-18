@@ -80,5 +80,29 @@ export const api = {
   // Generate random query
   async generateRandomQuery(): Promise<RandomQueryResponse> {
     return apiRequest<RandomQueryResponse>('/generate-random-query');
+  },
+
+  // Export a full table as CSV
+  async exportTable(tableName: string): Promise<Blob> {
+    const url = `${API_BASE_URL}/table/${encodeURIComponent(tableName)}/export`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Failed to export table (status ${response.status})`);
+    }
+    return response.blob();
+  },
+
+  // Export query results as CSV
+  async exportQueryResults(request: QueryRequest): Promise<Blob> {
+    const url = `${API_BASE_URL}/query/export`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request)
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to export query results (status ${response.status})`);
+    }
+    return response.blob();
   }
 };

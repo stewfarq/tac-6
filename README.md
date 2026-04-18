@@ -83,6 +83,7 @@ bun run dev
    - Press `Cmd+Enter` (Mac) or `Ctrl+Enter` (Windows/Linux) to run the query
 3. **View Results**: See the generated SQL and results in a table format
 4. **Manage Tables**: Click the × button on any table to remove it
+5. **Export Data**: Click the ⬇ download button next to any table to download it as CSV, or click the ⬇ download button in the Query Results header to download the current query results as CSV
 
 ## Development
 
@@ -126,6 +127,8 @@ bun run preview            # Preview production build
 - `POST /api/query` - Process natural language query
 - `GET /api/schema` - Get database schema
 - `POST /api/insights` - Generate column insights
+- `GET /api/table/{name}/export` - Download a full table as CSV
+- `POST /api/query/export` - Run a natural language query and download results as CSV
 - `GET /api/health` - Health check
 
 ## Security
